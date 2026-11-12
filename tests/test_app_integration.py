@@ -106,12 +106,24 @@ class _RampMirror(_FakeMirror):
         return 1.0, 2.0
 
 
-def test_getx_gety_mapping(root, monkeypatch):
-    """GETX 显示 getxy() 的第二路读数，GETY 显示第一路读数取反。
+class _EchoMirror(_FakeMirror):
+    """模拟实机：setxy 写进去的两路读数会被 getxy 原样读回。"""
 
-    振镜读数和界面上的“坐标x/坐标y”不是同一套量，这个映射是仪器约定，
-    曾被误当成 bug“修正”成 x↔x / y↔y，这里用用例锁住。
-    """
+    def __init__(self):
+        self.channels = (0.0, 0.0)
+
+    def setxy(self, x, y):
+        self.channels = (x, y)
+
+    def setzero(self):
+        self.channels = (0.0, 0.0)
+
+    def getxy(self):
+        return self.channels
+
+
+def test_getx_gety_mapping(root, monkeypatch):
+    """GETX 显示 getxy() 第一路读数、GETY 显示第二路读数（直通，不换轴不取反）。"""
     _install_stubs(monkeypatch)
     import optotunecontrol
 
@@ -122,8 +134,31 @@ def test_getx_gety_mapping(root, monkeypatch):
     app = App(root, "sWAT system")
     try:
         app.update_mirror()
-        assert app.getx_value.get() == "2.0°"
-        assert app.gety_value.get() == "-1.0°"
+        assert app.getx_value.get() == "1.0°"
+        assert app.gety_value.get() == "2.0°"
+    finally:
+        app.gyro_service.stop()
+
+
+def test_setx_sety_show_up_on_getx_gety(root, monkeypatch):
+    """界面上 setx=getx、sety=gety：SETX=2.2 / SETY=-0.7 应原样显示在 GETX / GETY。"""
+    _install_stubs(monkeypatch)
+    import optotunecontrol
+
+    monkeypatch.setattr(optotunecontrol, "optotune", _EchoMirror)
+
+    from sWATGUI import App
+
+    app = App(root, "sWAT system")
+    try:
+        # 通过界面上的 SETX / SETY 输入框 + “确定”按钮下发
+        app._App__var_inputx.set(2.2)
+        app._App__var_inputy.set(-0.7)
+        app.setmirrortarget()
+        app.update_mirror()
+
+        assert app.getx_value.get() == "2.2°"
+        assert app.gety_value.get() == "-0.7°"
     finally:
         app.gyro_service.stop()
 
