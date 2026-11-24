@@ -41,7 +41,12 @@ import math
 import os
 from functools import lru_cache
 
-__all__ = ["get_intrinsic_aberration", "get_intrinsic_sph_cyl_axis"]
+__all__ = [
+    "get_intrinsic_aberration",
+    "get_intrinsic_sph_cyl_axis",
+    "format_report",
+    "main",
+]
 
 COEF_COUNT = 15
 
@@ -265,3 +270,49 @@ def get_intrinsic_sph_cyl_axis(x, y, radius=2.0):
         axis += 180.0
     axis %= 180.0
     return sph, cyl, axis
+
+
+_ZERNIKE_NAMES = [
+    "z(0,0)",
+    "z(1,-1)", "z(1,1)",
+    "z(2,-2)", "z(2,0)", "z(2,2)",
+    "z(3,-3)", "z(3,-1)", "z(3,1)", "z(3,3)",
+    "z(4,-4)", "z(4,-2)", "z(4,0)", "z(4,2)", "z(4,4)",
+]
+
+
+def format_report(x, y, radius=2.0):
+    """把坐标处的本征像差与 sph/cyl/axis 排成一段可打印文本（CLI 用）。"""
+    z = get_intrinsic_aberration(x, y)
+    sph, cyl, axis = get_intrinsic_sph_cyl_axis(x, y, radius=radius)
+    lines = [
+        "视场坐标 (x=%+g deg, y=%+g deg)  r=%.2f mm" % (float(x), float(y), radius),
+        "",
+    ]
+    for name, value in zip(_ZERNIKE_NAMES, z):
+        lines.append("  %-9s %+9.4f um" % (name, value))
+    lines += [
+        "",
+        "  sph  %+8.3f D" % sph,
+        "  cyl  %+8.3f D" % cyl,
+        "  axis %8.1f deg" % axis,
+    ]
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    """命令行入口：``python intrinsic_field.py 3 6 [--radius 2.0]``。"""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="查询视场坐标处的本征像差")
+    parser.add_argument("x", type=float, help="视场坐标 x（度）")
+    parser.add_argument("y", type=float, help="视场坐标 y（度）")
+    parser.add_argument("--radius", type=float, default=2.0,
+                        help="入瞳半径，单位 mm（缺省 2.00）")
+    args = parser.parse_args(argv)
+    print(format_report(args.x, args.y, radius=args.radius))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -4,6 +4,8 @@
 import json
 import math
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -143,3 +145,25 @@ def test_non_finite_coordinate_raises():
         intrinsic_field.get_intrinsic_sph_cyl_axis(0.0, float("inf"))
     with pytest.raises(ValueError):
         intrinsic_field.get_intrinsic_sph_cyl_axis(0.0, 0.0, radius=0.0)
+
+
+def test_format_report_contains_coefficients_and_refraction():
+    text = intrinsic_field.format_report(3.0, 6.0)
+    assert "z(2,0)" in text and "z(4,4)" in text
+    sph, cyl, axis = intrinsic_field.get_intrinsic_sph_cyl_axis(3.0, 6.0)
+    assert ("%+8.3f D" % sph) in text
+    assert ("%+8.3f D" % cyl) in text
+    assert ("%8.1f deg" % axis) in text
+
+
+def test_cli_entry_point_runs():
+    """``python intrinsic_field.py 3 6`` 应打印系数与 sph/cyl/axis。"""
+    result = subprocess.run(
+        [sys.executable, os.path.join(REPO_ROOT, "intrinsic_field.py"), "3", "6"],
+        cwd=REPO_ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    out = result.stdout.decode("utf-8", "replace")
+    assert "sph" in out and "cyl" in out and "axis" in out
