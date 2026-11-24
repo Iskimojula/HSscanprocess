@@ -4,7 +4,9 @@
 本模块回答“视场坐标 (x, y)（单位：度）处的本征像差是多少”：
 
 * :func:`get_intrinsic_aberration` 返回 15 项 Zernike 系数（单位：µm）；
-* :func:`get_intrinsic_sph_cyl_axis` 由其中的 2 阶项换算球镜 / 柱镜 / 轴位。
+* :func:`get_intrinsic_sph_cyl_axis` 由其中的 2 阶项换算球镜 / 柱镜 / 轴位
+  （sph、cyl 单位屈光度 D，axis 单位度，按论文 2.1.3 的 (2.10)-(2.12)、
+  (2.16)-(2.18)，瞳孔半径取入瞳半径 2.00 mm，不含既有代码里的经验系数 0.85）。
 
 数据表
 ------
@@ -30,7 +32,8 @@ Zernike 系数顺序与 ``intrinsic_aberration.yaml`` 一致::
     z(3,-3), z(3,-1), z(3,1), z(3,3),
     z(4,-4), z(4,-2), z(4,0), z(4,2), z(4,4)
 
-即 Zernike 多项式的 Noll 式排列，下标 3/4/5 分别为 Z2^-2 / Z2^0 / Z2^2。
+即按 (n, m) 枚举的 Zernike 排列（与 ``optometry.zernike(n, m)`` 的取值一致），
+下标 3/4/5 分别为 Z2^-2 / Z2^0 / Z2^2。
 """
 
 import json
@@ -239,7 +242,8 @@ def get_intrinsic_sph_cyl_axis(x, y, radius=2.0):
     返回
     ----
     (sph, cyl, axis) : tuple[float, float, float]
-        sph / cyl 单位 µm（屈光度换算留待调用方），axis 单位度、范围 [0, 180)。
+        sph / cyl 单位：屈光度 D（系数 µm 除以瞳孔半径 mm 的平方，µm/mm² ≡ m⁻¹）；
+        axis 单位度、范围 [0, 180)。r 取入瞳半径（数据块头给定 2.00 mm）。
     """
     radius = float(radius)
     if not (math.isfinite(radius) and radius > 0):
