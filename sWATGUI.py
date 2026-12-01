@@ -9,6 +9,7 @@ import capprocess
 from collections import deque
 import os
 import optotunecontrol as mirctl
+import mirror_target
 from services.gyro_service import GyroService
 from views.gyro_panel import GyroPanel
 from utils.resources import resource_path
@@ -21,6 +22,12 @@ RESULT_POLL_MS = 500
 # 窗口最小尺寸；内容更大时由 _fit_window() 按实际需求放大
 MIN_WINDOW_WIDTH = 480
 MIN_WINDOW_HEIGHT = 560
+
+
+def _fmt_deg(value):
+    """把角度格式化成两位小数；把 -0.00 归一成 0.00，避免界面上出现负零。"""
+    text = "{:.2f}".format(value)
+    return "0.00" if text == "-0.00" else text
 
 
 class App:
@@ -188,10 +195,40 @@ class App:
         self.saveflag = False
 
 
+    def _scan_coordinates(self):
+        """读界面“坐标x / 坐标y”输入框，返回 (x, y)；输入非法时返回 None。"""
+        try:
+            return float(self.__var_x.get()),float(self.__var_y.get())
+        except (tk.TclError,ValueError):
+            return None
+
+    def update_target(self):
+        """按“坐标x / 坐标y”刷新 SETX/SETY 预览（只改显示，不下发振镜）。"""
+        coords = self._scan_coordinates()
+        if coords is None:
+            self.setx_value.set("--")
+            self.sety_value.set("--")
+            self.target_hint.set("")
+            return
+
+        setx,sety = mirror_target.get_mirror_target(*coords)
+        self.setx_value.set(_fmt_deg(setx))
+        self.sety_value.set(_fmt_deg(sety))
+
+        _,_,clipped = mirror_target.clip_coordinates(*coords)
+        self.target_hint.set("坐标超出 ±18°，按边界取值" if clipped else "")
+
     def setmirrortarget(self):
-        degreetargetx = float(self.__ent_inputx.get())
-        degreetargety = float(self.__ent_inputy.get())
-        self.mir.setxy(degreetargetx,degreetargety)
+        """确认：按“坐标x / 坐标y”查标定表得到 SETX/SETY 并下发振镜。"""
+        coords = self._scan_coordinates()
+        if coords is None:
+            print("坐标 x / 坐标 y 不是有效数字，无法确定振镜目标角！")
+            return
+
+        setx,sety = mirror_target.get_mirror_target(*coords)
+        self.mir.setxy(setx,sety)
+        print("视场坐标 ({:.2f}, {:.2f})° -> SETX {:.4f}°, SETY {:.4f}°".format(
+            coords[0],coords[1],setx,sety))
 
     def setmirrorzero(self):
         self.mir.setzero()
@@ -239,38 +276,37 @@ class App:
         self.__ent_inputaxis.grid(row=5,column=2,sticky="w",padx=(4,0),pady=2)
 
     def stateGUI(self):
-        """模式选择与四个操作按钮。"""
-        self.mode = tk.IntVar()
-        tk.Radiobutton(self.box_actions,text="本征像差",variable=self.mode,value=1,
-                       anchor="w").grid(row=0,column=0,sticky="w")
-        tk.Radiobutton(self.box_actions,text="测试模式",variable=self.mode,value=2,
-                       anchor="w").grid(row=1,column=0,sticky="w")
-
+        """四个操作按钮（模式单选钮已移除）。"""
         tk.Button(self.box_actions,text="写入参数",command=self.getinputparameters,
-                  width=10).grid(row=2,column=0,sticky="w",pady=(10,3))
+                  width=10).grid(row=0,column=0,sticky="w",pady=(0,3))
         tk.Button(self.box_actions,text="保存数据",command=self.saveresults,
-                  width=10).grid(row=3,column=0,sticky="w",pady=3)
+                  width=10).grid(row=1,column=0,sticky="w",pady=3)
         tk.Button(self.box_actions,text="保存图像",command=self.saveframe,
-                  width=10).grid(row=4,column=0,sticky="w",pady=3)
+                  width=10).grid(row=2,column=0,sticky="w",pady=3)
         tk.Button(self.box_actions,text="清空数据",command=self.cleardataqueue,
-                  width=10).grid(row=5,column=0,sticky="w",pady=3)
+                  width=10).grid(row=3,column=0,sticky="w",pady=3)
 
     def mirrorGUI(self):
-        """振镜列：SETX/SETY 目标、确定/置零、GETX/GETY 读数。"""
+        """振镜列：按坐标 x/y 查表得到的 SETX/SETY、确认/置零、GETX/GETY 读数。
+
+        SETX/SETY 不再是输入框：它们由“坐标x/坐标y”查标定表
+        ``mirror_beta_table.json`` 得到（SETX = -βy，SETY = +βx），随坐标输入
+        实时刷新；点“确认”才真正下发振镜。
+        """
         m = self.box_mirror
 
         tk.Label(m,text="SETX：",anchor="w").grid(row=0,column=0,sticky="w",pady=2)
-        self.__var_inputx = tk.DoubleVar(value=0.0)
-        self.__ent_inputx = tk.Entry(m,textvariable=self.__var_inputx,width=6,justify="right")
-        self.__ent_inputx.grid(row=0,column=1,sticky="w",pady=2)
+        self.setx_value = tk.StringVar(value="--")
+        tk.Label(m,textvariable=self.setx_value,anchor="e",width=7).grid(
+            row=0,column=1,sticky="w",pady=2)
         tk.Label(m,text="°",anchor="w").grid(row=0,column=2,sticky="w",padx=(2,8))
-        tk.Button(m,text="确定",command=self.setmirrortarget,width=8).grid(
+        tk.Button(m,text="确认",command=self.setmirrortarget,width=8).grid(
             row=0,column=3,sticky="w",pady=2)
 
         tk.Label(m,text="SETY：",anchor="w").grid(row=1,column=0,sticky="w",pady=2)
-        self.__var_inputy = tk.DoubleVar(value=0.0)
-        self.__ent_inputy = tk.Entry(m,textvariable=self.__var_inputy,width=6,justify="right")
-        self.__ent_inputy.grid(row=1,column=1,sticky="w",pady=2)
+        self.sety_value = tk.StringVar(value="--")
+        tk.Label(m,textvariable=self.sety_value,anchor="e",width=7).grid(
+            row=1,column=1,sticky="w",pady=2)
         tk.Label(m,text="°",anchor="w").grid(row=1,column=2,sticky="w",padx=(2,8))
         tk.Button(m,text="置零",command=self.setmirrorzero,width=8).grid(
             row=1,column=3,sticky="w",pady=2)
@@ -285,6 +321,15 @@ class App:
         tk.Label(m,textvariable=self.gety_value,anchor="w",width=7).grid(
             row=3,column=1,sticky="w",columnspan=2,pady=2)
 
+        #坐标超出标定表定义域时的提示（不挡住信息，为空时不占可视高度）
+        self.target_hint = tk.StringVar(value="")
+        tk.Label(m,textvariable=self.target_hint,anchor="w",fg="#b00020").grid(
+            row=5,column=0,sticky="w",columnspan=4,pady=(4,0))
+
+        #“坐标x / 坐标y”一变就刷新 SETX/SETY 预览
+        for var in (self.__var_x,self.__var_y):
+            var.trace_add("write",lambda *_: self.update_target())
+        self.update_target()
         self.update_mirror()
 
     def flagGUI(self):

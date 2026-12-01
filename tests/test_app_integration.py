@@ -140,8 +140,8 @@ def test_getx_gety_mapping(root, monkeypatch):
         app.gyro_service.stop()
 
 
-def test_setx_sety_show_up_on_getx_gety(root, monkeypatch):
-    """界面上 setx=getx、sety=gety：SETX=2.2 / SETY=-0.7 应原样显示在 GETX / GETY。"""
+def test_scan_coordinates_fill_setx_sety(root, monkeypatch):
+    """坐标x/坐标y 变了，SETX/SETY 预览自动跟着变；点“确认”把目标角下发给振镜。"""
     _install_stubs(monkeypatch)
     import optotunecontrol
 
@@ -151,14 +151,50 @@ def test_setx_sety_show_up_on_getx_gety(root, monkeypatch):
 
     app = App(root, "sWAT system")
     try:
-        # 通过界面上的 SETX / SETY 输入框 + “确定”按钮下发
-        app._App__var_inputx.set(2.2)
-        app._App__var_inputy.set(-0.7)
+        # (9, 12) -> β = (2.23768, 2.98358) -> SETX = -βy = -2.98358, SETY = +βx = 2.23768
+        app._App__var_x.set(9.0)
+        app._App__var_y.set(12.0)
+
+        assert app.setx_value.get() == "-2.98"
+        assert app.sety_value.get() == "2.24"
+        assert app.target_hint.get() == ""
+
+        # 预览不动硬件；点“确认”才下发（振镜替身把下发值原样读回）
+        app.mir.setzero()
+        app.update_mirror()
+        assert app.getx_value.get() == "0.0°"
+
         app.setmirrortarget()
         app.update_mirror()
+        assert app.getx_value.get().startswith("-2.98")
+        assert app.gety_value.get().startswith("2.23")
+    finally:
+        app.gyro_service.stop()
 
-        assert app.getx_value.get() == "2.2°"
-        assert app.gety_value.get() == "-0.7°"
+
+def test_scan_coordinates_out_of_field_is_clipped(root, monkeypatch):
+    """|坐标| > 18° 时按边界取值，并给出提示；非法输入时 SETX/SETY 显示 --。"""
+    _install_stubs(monkeypatch)
+    import optotunecontrol
+
+    monkeypatch.setattr(optotunecontrol, "optotune", _FakeMirror)
+
+    from sWATGUI import App
+
+    app = App(root, "sWAT system")
+    try:
+        app._App__var_x.set(20.0)
+        app._App__var_y.set(0.0)
+
+        # 裁剪到 (18, 0)：SETX = -0.0（显示成 0.00，不出现负零）, SETY = 4.5105
+        assert app.setx_value.get() == "0.00"
+        assert app.sety_value.get() == "4.51"
+        assert "18" in app.target_hint.get()
+
+        app._App__var_x.set("")  # 空输入 -> 无法确定目标角
+        app.update_target()
+        assert app.setx_value.get() == "--"
+        assert app.sety_value.get() == "--"
     finally:
         app.gyro_service.stop()
 
