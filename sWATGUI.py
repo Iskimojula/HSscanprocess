@@ -14,9 +14,14 @@ from services.gyro_service import GyroService
 from views.gyro_panel import GyroPanel
 from utils.resources import resource_path
 
-# 界面上点阵图片的显示尺寸：保持 4:3，与相机 1600x1200 一致
+# 界面上点阵图片的显示尺寸：宽度跟随“点阵图片”面板（与“实验数据”同宽），
+# 高度按 4:3 算（与相机 1600x1200 一致）；下面是布局完成前的初始尺寸
 IMAGE_WIDTH = 520
 IMAGE_HEIGHT = 390
+IMAGE_ASPECT_W = 4
+IMAGE_ASPECT_H = 3
+IMAGE_PAD_X = 8        # framelabel 的左右 padding，见 __init__
+IMAGE_MIN_WIDTH = 240  # 面板再窄也不小于这个宽度
 # 结果队列只用于“保存数据”和 SaveFlag，不再显示在界面上
 RESULT_POLL_MS = 500
 # 窗口最小尺寸；内容更大时由 _fit_window() 按实际需求放大
@@ -53,7 +58,10 @@ class App:
 
         #面板内部三列：光学参数 / 模式与操作 / 振镜，下面再横跨一整行放陀螺仪
         self.box_grid = tk.Frame(self.fr_configpara)
-        self.box_grid.pack(fill="x",padx=8,pady=6)
+        self.box_grid.pack(fill="x",padx=10,pady=(6,8))
+        #三栏均分整个面板宽度，避免右半边大片留白
+        for col in (0,1,2):
+            self.box_grid.columnconfigure(col,weight=1,uniform="groups")
         self.box_optics = tk.Frame(self.box_grid)
         self.box_optics.grid(row=0,column=0,sticky="nw")
         self.box_actions = tk.Frame(self.box_grid)
@@ -62,9 +70,21 @@ class App:
         self.box_mirror.grid(row=0,column=2,sticky="nw")
 
         self.fr_image = tk.LabelFrame(self.container,text="点阵图片",relief="solid",bd = 2)
-        self.fr_image.pack(pady=(10,0))
+        #横向撑满：与上面“实验数据”面板同宽；图片在内部按 4:3 缩放（见 _sync_image_size）
+        self.fr_image.pack(fill="x",pady=(10,0))
         self.framelabel = tk.Label(self.fr_image)
-        self.framelabel.pack(padx=8,pady=8)
+        self.framelabel.pack(padx=IMAGE_PAD_X,pady=8)
+
+        #图片显示尺寸（像素），布局完成后由 _sync_image_size() 按面板宽度重算
+        self._img_w = IMAGE_WIDTH
+        self._img_h = IMAGE_HEIGHT
+        #屏幕高度不够时给图片高度设上限，避免窗口超出屏幕
+        self._img_max_h = None
+        #占位图缓存：尺寸不变就不重复解码/缩放
+        self._placeholder_key = None
+        self._placeholder_imgtk = None
+        #面板宽度变化（窗口尺寸 / DPI 改变）时，图片按 4:3 跟着缩放
+        self.fr_image.bind("<Configure>",self._sync_image_size)
 
         #共享参数与线程控制
         self.para = configpara.configparameters()
@@ -212,8 +232,9 @@ class App:
             return
 
         setx,sety = mirror_target.get_mirror_target(*coords)
-        self.setx_value.set(_fmt_deg(setx))
-        self.sety_value.set(_fmt_deg(sety))
+        #带单位一起显示，才能与 GETX/GETY 的“xx.x°”在同一列对齐
+        self.setx_value.set(_fmt_deg(setx) + "°")
+        self.sety_value.set(_fmt_deg(sety) + "°")
 
         _,_,clipped = mirror_target.clip_coordinates(*coords)
         self.target_hint.set("坐标超出 ±18°，按边界取值" if clipped else "")
@@ -239,12 +260,12 @@ class App:
 
         def add_row(row,text,var,unit=None):
             tk.Label(self.box_optics,text=text,anchor="w").grid(
-                row=row,column=0,sticky="w",pady=2)
+                row=row,column=0,sticky="w",pady=3)
             entry = tk.Entry(self.box_optics,textvariable=var,width=ent_w,justify="right")
-            entry.grid(row=row,column=1,sticky="w",pady=2)
+            entry.grid(row=row,column=1,sticky="w",pady=3)
             if unit:
                 tk.Label(self.box_optics,text=unit,anchor="w").grid(
-                    row=row,column=2,sticky="w",padx=(4,0))
+                    row=row,column=2,sticky="w",padx=(6,0))
             return entry
 
         self.__var_ri = tk.DoubleVar(value=self.para.ri)
@@ -295,36 +316,39 @@ class App:
         """
         m = self.box_mirror
 
-        tk.Label(m,text="SETX：",anchor="w").grid(row=0,column=0,sticky="w",pady=2)
+        #目标角（查表）与振镜读数共用同一套网格：标签列 + 右对齐数值列 + 按钮列。
+        #数值统一带单位“°”并右对齐到同一列，SET 与 GET 的数字就落在一条竖线上。
         self.setx_value = tk.StringVar(value="--")
-        tk.Label(m,textvariable=self.setx_value,anchor="e",width=7).grid(
-            row=0,column=1,sticky="w",pady=2)
-        tk.Label(m,text="°",anchor="w").grid(row=0,column=2,sticky="w",padx=(2,8))
-        tk.Button(m,text="确认",command=self.setmirrortarget,width=8).grid(
-            row=0,column=3,sticky="w",pady=2)
-
-        tk.Label(m,text="SETY：",anchor="w").grid(row=1,column=0,sticky="w",pady=2)
         self.sety_value = tk.StringVar(value="--")
-        tk.Label(m,textvariable=self.sety_value,anchor="e",width=7).grid(
-            row=1,column=1,sticky="w",pady=2)
-        tk.Label(m,text="°",anchor="w").grid(row=1,column=2,sticky="w",padx=(2,8))
-        tk.Button(m,text="置零",command=self.setmirrorzero,width=8).grid(
-            row=1,column=3,sticky="w",pady=2)
-
-        #读振镜读数：GETX / GETY 的取值见 update_mirror()（与界面上的“坐标x/坐标y”不是同一套量）
         self.getx_value = tk.StringVar(value="--")
         self.gety_value = tk.StringVar(value="--")
-        tk.Label(m,text="GETX：",anchor="w").grid(row=2,column=0,sticky="w",pady=(6,2))
-        tk.Label(m,textvariable=self.getx_value,anchor="w",width=7).grid(
-            row=2,column=1,sticky="w",columnspan=2,pady=(6,2))
-        tk.Label(m,text="GETY：",anchor="w").grid(row=3,column=0,sticky="w",pady=2)
-        tk.Label(m,textvariable=self.gety_value,anchor="w",width=7).grid(
-            row=3,column=1,sticky="w",columnspan=2,pady=2)
 
-        #坐标超出标定表定义域时的提示（不挡住信息，为空时不占可视高度）
+        tk.Label(m,text="SETX：",anchor="w").grid(row=0,column=0,sticky="w",pady=3)
+        tk.Label(m,textvariable=self.setx_value,anchor="e",width=7).grid(
+            row=0,column=1,sticky="w",pady=3)
+        tk.Button(m,text="确认",command=self.setmirrortarget,width=8).grid(
+            row=0,column=2,sticky="w",padx=(12,0),pady=3)
+
+        tk.Label(m,text="SETY：",anchor="w").grid(row=1,column=0,sticky="w",pady=3)
+        tk.Label(m,textvariable=self.sety_value,anchor="e",width=7).grid(
+            row=1,column=1,sticky="w",pady=3)
+        tk.Button(m,text="置零",command=self.setmirrorzero,width=8).grid(
+            row=1,column=2,sticky="w",padx=(12,0),pady=3)
+
+        #读振镜读数：GETX / GETY 的取值见 update_mirror()（与界面上的“坐标x/坐标y”不是同一套量）
+        tk.Frame(m,height=1,bg="#c8c8c8").grid(
+            row=2,column=0,sticky="we",columnspan=3,pady=(8,4))
+        tk.Label(m,text="GETX：",anchor="w").grid(row=3,column=0,sticky="w",pady=3)
+        tk.Label(m,textvariable=self.getx_value,anchor="e",width=7).grid(
+            row=3,column=1,sticky="w",pady=3)
+        tk.Label(m,text="GETY：",anchor="w").grid(row=4,column=0,sticky="w",pady=3)
+        tk.Label(m,textvariable=self.gety_value,anchor="e",width=7).grid(
+            row=4,column=1,sticky="w",pady=3)
+
+        #坐标超出标定表定义域时的提示；固定占一行高度，出现/消失都不会抖动版面
         self.target_hint = tk.StringVar(value="")
-        tk.Label(m,textvariable=self.target_hint,anchor="w",fg="#b00020").grid(
-            row=5,column=0,sticky="w",columnspan=4,pady=(4,0))
+        tk.Label(m,textvariable=self.target_hint,anchor="w",fg="#b00020",height=1).grid(
+            row=5,column=0,sticky="w",columnspan=3,pady=(4,0))
 
         #“坐标x / 坐标y”一变就刷新 SETX/SETY 预览
         for var in (self.__var_x,self.__var_y):
@@ -335,34 +359,80 @@ class App:
     def flagGUI(self):
         """保存指示灯：攒够 10 组结果后变绿。"""
         tk.Label(self.box_mirror,text="SaveFlag：",anchor="w").grid(
-            row=4,column=0,sticky="w",pady=(8,2))
+            row=6,column=0,sticky="w",pady=(10,2))
         self.indicator = tk.Label(self.box_mirror,text="●",font=("Arial",14),fg="red",
                                   anchor="w")
-        self.indicator.grid(row=4,column=1,sticky="w",columnspan=2,pady=(8,2))
+        self.indicator.grid(row=6,column=1,sticky="w",columnspan=2,pady=(10,2))
 
         self.update_flag()
+
+    def _draw_frame(self,frame):
+        """把一帧相机画面按当前显示尺寸画到图片区（保持 4:3）。"""
+        img = Image.fromarray(frame)
+        img = img.resize((self._img_w,self._img_h),Image.Resampling.LANCZOS)
+        imgtk = ImageTk.PhotoImage(image=img)
+
+        self.framelabel.imgtk = imgtk
+        self.framelabel.config(image=imgtk)
+
+    def _draw_placeholder(self):
+        """没有可用画面时显示“no frame!”占位图；尺寸不变就不重复解码。"""
+        key = (self._img_w,self._img_h)
+        if self._placeholder_key != key:
+            #用动态资源路径，兼容 PyInstaller 打包（sys._MEIPASS）
+            img = Image.open(resource_path("no frame.png")).convert("L")  # 关键：convert("L")
+            img = img.resize(key,Image.Resampling.LANCZOS)
+            self._placeholder_imgtk = ImageTk.PhotoImage(image=img)
+            self._placeholder_key = key
+
+        self.framelabel.imgtk = self._placeholder_imgtk
+        self.framelabel.config(image=self._placeholder_imgtk)
+
+    def _image_size_for_panel(self,panel_width):
+        """由“点阵图片”面板宽度推图片显示尺寸：宽随面板，高保持 4:3。"""
+        avail = panel_width - 2*int(self.fr_image.cget("bd")) - 2*IMAGE_PAD_X
+        width = max(IMAGE_MIN_WIDTH,avail)
+        width -= width % IMAGE_ASPECT_W          # 取 4 的倍数，高度才是整数
+        height = width * IMAGE_ASPECT_H // IMAGE_ASPECT_W
+        if self._img_max_h:
+            height = min(height,self._img_max_h)  # 屏幕放不下时才封顶
+        return width,height
+
+    def _target_image_size(self):
+        """按“点阵图片”面板当前宽度算显示尺寸（面板还没布局时保持原值）。"""
+        panel = self.fr_image.winfo_width()
+        if panel <= 1:
+            return self._img_w,self._img_h
+        return self._image_size_for_panel(panel)
+
+    def _redraw_image(self):
+        """按当前尺寸重画图片区（相机帧优先，没有就画占位图）。"""
+        if self.openflag and self.currentframe is not None:
+            self._draw_frame(self.currentframe)
+        else:
+            self._draw_placeholder()
+
+    def _sync_image_size(self,event=None):
+        """面板宽度变了就重算图片尺寸并立即重画（不重启 30ms 的刷新循环）。"""
+        width,height = self._target_image_size()
+        if (width,height) == (self._img_w,self._img_h):
+            return
+
+        self._img_w,self._img_h = width,height
+        self._redraw_image()
 
     def update_frame(self):
 
         try:
             self.currentframe = self.frame_queue.get_nowait()
-
-            img = Image.fromarray(self.currentframe)
-            img = img.resize((IMAGE_WIDTH,IMAGE_HEIGHT),Image.Resampling.LANCZOS)
-            imgtk = ImageTk.PhotoImage(image=img)
-
-            self.framelabel.imgtk = imgtk
-            self.framelabel.config(image=imgtk)
         except queue.Empty:
             pass
-        if not self.openflag:
-            #用动态资源路径，兼容 PyInstaller 打包（sys._MEIPASS）
-            img = Image.open(resource_path("no frame.png")).convert("L")  # 关键：convert("L")
-            img = img.resize((IMAGE_WIDTH,IMAGE_HEIGHT),Image.Resampling.LANCZOS)
-            imgtk = ImageTk.PhotoImage(image=img)
 
-            self.framelabel.imgtk = imgtk
-            self.framelabel.config(image=imgtk)
+        if self.openflag and self.currentframe is not None:
+            self._draw_frame(self.currentframe)
+        else:
+            self._draw_placeholder()
+
         self.root.after(30, self.update_frame)
         # 30ms 约 33 fps
 
@@ -405,16 +475,44 @@ class App:
             pass
         self.root.destroy()
 
+    def _place_window(self,width,height):
+        """按指定尺寸放置窗口，并让它在屏幕上居中。"""
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        x = max(0, (screen_w - width) // 2)
+        y = max(0, (screen_h - height) // 3)
+        self.root.geometry("{}x{}+{}+{}".format(width, height, x, y))
+
     def _fit_window(self):
-        """按控件实际需求尺寸调整窗口，并让窗口在屏幕上居中。"""
+        """按内容定窗口尺寸并居中：上面的三栏定宽，图片按 4:3 铺满同一宽度。
+
+        图片高度会影响窗口高度，所以先把“按目标宽度算出的图片尺寸”画上，
+        再取一次 reqheight，避免窗口按旧尺寸定死、图像被裁。
+        """
         try:
             self.root.update_idletasks()
+            #窗口还没映射时 geometry 会被布局覆盖，先让它真正出现一次
+            self.root.update()
+            #上部面板（参数/按钮/振镜三栏）的自然宽度决定窗口宽度
             width = max(MIN_WINDOW_WIDTH, self.root.winfo_reqwidth())
+
+            #图片按目标宽度铺满（4:3），先画出来，reqheight 才反映真实高度
+            self._img_w, self._img_h = self._image_size_for_panel(width)
+            self._redraw_image()
+            self.root.update_idletasks()
+
             height = max(MIN_WINDOW_HEIGHT, self.root.winfo_reqheight())
-            screen_w = self.root.winfo_screenwidth()
-            screen_h = self.root.winfo_screenheight()
-            x = max(0, (screen_w - width) // 2)
-            y = max(0, (screen_h - height) // 3)
-            self.root.geometry("{}x{}+{}+{}".format(width, height, x, y))
+
+            #屏幕放不下时优先压缩图片高度（保持 4:3），其余面板不动
+            avail = self.root.winfo_screenheight() - 140
+            if height > avail:
+                self._img_max_h = max(IMAGE_MIN_WIDTH * IMAGE_ASPECT_H // IMAGE_ASPECT_W,
+                                      self._img_h - (height - avail))
+                self._img_w, self._img_h = self._image_size_for_panel(width)
+                self._redraw_image()
+                self.root.update_idletasks()
+                height = max(MIN_WINDOW_HEIGHT, self.root.winfo_reqheight())
+
+            self._place_window(width, height)
         except Exception:
             pass
