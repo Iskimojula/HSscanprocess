@@ -224,10 +224,12 @@ def test_image_size_follows_panel_and_keeps_aspect(root, monkeypatch):
         assert width >= IMAGE_MIN_WIDTH - IMAGE_ASPECT_W
         assert height * IMAGE_ASPECT_W == width * IMAGE_ASPECT_H
 
-        # 屏幕高度不够时只压高度（宽度仍跟面板），不会把窗体撑出屏幕
+        # 屏幕高度不够时按上限压高度，宽度由高度反推，4:3 不能破
         app._img_max_h = 300
         width, height = app._image_size_for_panel(1200)
-        assert height == 300
+        assert height <= 300
+        assert height * IMAGE_ASPECT_W == width * IMAGE_ASPECT_H
+        assert width < 1200
     finally:
         app.gyro_service.stop()
 

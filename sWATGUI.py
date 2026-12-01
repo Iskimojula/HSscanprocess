@@ -389,13 +389,20 @@ class App:
         self.framelabel.config(image=self._placeholder_imgtk)
 
     def _image_size_for_panel(self,panel_width):
-        """由“点阵图片”面板宽度推图片显示尺寸：宽随面板，高保持 4:3。"""
+        """由“点阵图片”面板宽度推图片显示尺寸：宽随面板，高保持 4:3。
+
+        屏幕高度不够时按 ``_img_max_h`` 先定高度，再由高度反推宽度，
+        所以任何情况下都不会把画面拉扁。
+        """
         avail = panel_width - 2*int(self.fr_image.cget("bd")) - 2*IMAGE_PAD_X
         width = max(IMAGE_MIN_WIDTH,avail)
         width -= width % IMAGE_ASPECT_W          # 取 4 的倍数，高度才是整数
         height = width * IMAGE_ASPECT_H // IMAGE_ASPECT_W
-        if self._img_max_h:
-            height = min(height,self._img_max_h)  # 屏幕放不下时才封顶
+        if self._img_max_h and height > self._img_max_h:
+            width = (self._img_max_h * IMAGE_ASPECT_W) // IMAGE_ASPECT_H
+            width -= width % IMAGE_ASPECT_W
+            width = max(width,IMAGE_MIN_WIDTH)
+            height = width * IMAGE_ASPECT_H // IMAGE_ASPECT_W
         return width,height
 
     def _target_image_size(self):
