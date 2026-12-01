@@ -48,14 +48,24 @@ __all__ = [
 
 FIELD_LIMIT_DEG = 18.0
 
-_TABLE_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "mirror_beta_table.json"
-)
+_TABLE_NAME = "mirror_beta_table.json"
+_TABLE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), _TABLE_NAME)
+
+
+def _resolve_table_path():
+    """数据表路径：优先用模块同目录，打包后回退到 resource_path()。"""
+    if os.path.exists(_TABLE_PATH):
+        return _TABLE_PATH
+    try:
+        from utils.resources import resource_path
+    except Exception:
+        return _TABLE_PATH
+    return resource_path(_TABLE_NAME)
 
 
 @lru_cache(maxsize=1)
 def _radial_table():
-    with open(_TABLE_PATH, "r", encoding="utf-8") as fh:
+    with open(_resolve_table_path(), "r", encoding="utf-8") as fh:
         table = json.load(fh)
     radial = table["radial"]
     alphas = [float(p[0]) for p in radial]
