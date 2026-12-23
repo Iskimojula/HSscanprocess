@@ -141,7 +141,7 @@ def test_getx_gety_mapping(root, monkeypatch):
 
 
 def test_scan_coordinates_fill_setx_sety(root, monkeypatch):
-    """坐标x/坐标y 变了，SETX/SETY 预览自动跟着变；点“确认”把目标角下发给振镜。"""
+    """THETA/ALPHA 变了，SETX/SETY 预览自动跟着变；点“确认”把目标角下发给振镜。"""
     _install_stubs(monkeypatch)
     import optotunecontrol
 
@@ -151,12 +151,14 @@ def test_scan_coordinates_fill_setx_sety(root, monkeypatch):
 
     app = App(root, "sWAT system")
     try:
-        # (9, 12) -> β = (2.23768, 2.98358) -> SETX = -βy = -2.98358, SETY = +βx = 2.23768
-        app._App__var_x.set(9.0)
-        app._App__var_y.set(12.0)
+        # 扇形扫描 (THETA, ALPHA) = (45, 6)：
+        # 视场点 = (6cos45, 6sin45) = (4.2426, 4.2426)，β = (1.0394, 1.0394)
+        # -> SETX = -βy = -1.0394, SETY = +βx = +1.0394
+        app._App__var_theta.set(45.0)
+        app._App__var_alpha.set(6.0)
 
-        assert app.setx_value.get() == "-2.98°"
-        assert app.sety_value.get() == "2.24°"
+        assert app.setx_value.get() == "-1.04°"
+        assert app.sety_value.get() == "1.04°"
         assert app.target_hint.get() == ""
 
         # 预览不动硬件；点“确认”才下发（振镜替身把下发值原样读回）
@@ -166,14 +168,15 @@ def test_scan_coordinates_fill_setx_sety(root, monkeypatch):
 
         app.setmirrortarget()
         app.update_mirror()
-        assert app.getx_value.get().startswith("-2.98")
-        assert app.gety_value.get().startswith("2.23")
+        # 振镜替身把下发值原样读回（度数带“°”）
+        assert float(app.getx_value.get().rstrip("°")) == pytest.approx(-1.0394, abs=1e-3)
+        assert float(app.gety_value.get().rstrip("°")) == pytest.approx(1.0394, abs=1e-3)
     finally:
         app.gyro_service.stop()
 
 
 def test_scan_coordinates_out_of_field_is_clipped(root, monkeypatch):
-    """|坐标| > 18° 时按边界取值，并给出提示；非法输入时 SETX/SETY 显示 --。"""
+    """视场超 ±18° 时按边界取值并给出提示；非法输入时 SETX/SETY 显示 --。"""
     _install_stubs(monkeypatch)
     import optotunecontrol
 
@@ -183,15 +186,16 @@ def test_scan_coordinates_out_of_field_is_clipped(root, monkeypatch):
 
     app = App(root, "sWAT system")
     try:
-        app._App__var_x.set(20.0)
-        app._App__var_y.set(0.0)
+        # THETA=0°、ALPHA=20 -> 视场 (20, 0)，超出 ±18° 被裁剪到 (18, 0)
+        app._App__var_theta.set(0.0)
+        app._App__var_alpha.set(20.0)
 
         # 裁剪到 (18, 0)：SETX = -0.0（显示成 0.00，不出现负零）, SETY = 4.5105
         assert app.setx_value.get() == "0.00°"
         assert app.sety_value.get() == "4.51°"
         assert "18" in app.target_hint.get()
 
-        app._App__var_x.set("")  # 空输入 -> 无法确定目标角
+        app._App__var_theta.set("")  # 空输入 -> 无法确定目标角
         app.update_target()
         assert app.setx_value.get() == "--"
         assert app.sety_value.get() == "--"
@@ -234,8 +238,8 @@ def test_image_size_follows_panel_and_keeps_aspect(root, monkeypatch):
         app.gyro_service.stop()
 
 
-def test_saveframe_filename_uses_coordinate_names(root, monkeypatch, tmp_path):
-    """保存图像的文件名要跟界面一致：坐标x / 坐标y，不再叫 angle / theta。"""
+def test_saveframe_filename_uses_theta_alpha_names(root, monkeypatch, tmp_path):
+    """保存图像的文件名要跟界面一致：THETA / ALPHA，不再叫 x / y。"""
     _install_stubs(monkeypatch)
     import optotunecontrol
 
@@ -254,18 +258,18 @@ def test_saveframe_filename_uses_coordinate_names(root, monkeypatch, tmp_path):
 
     app = App(root, "sWAT system")
     try:
-        # theta=90（坐标y）、angle=3（坐标x）
-        app.para.setconfigparameters(2.0, 1.64, 90.0, 3.0, [1.0, 0.5, 10.0])
+        # viewy=ALPHA=6、viewx=THETA=45
+        app.para.setconfigparameters(2.0, 1.64, 6.0, 45.0, [1.0, 0.5, 10.0])
         app.currentframe = object()  # 占位帧，不需要真实图像
         app.saveframe()
         name = os.path.basename(written["path"])
     finally:
         app.gyro_service.stop()
 
-    assert "_x3.0" in name
-    assert "_y90.0" in name
-    assert "angle" not in name
-    assert "theta" not in name
+    assert "_theta45.0" in name
+    assert "_alpha6.0" in name
+    assert "_x" not in name
+    assert "_y" not in name
 
 
 def test_saveframe_without_frame_is_noop(root, monkeypatch, tmp_path):

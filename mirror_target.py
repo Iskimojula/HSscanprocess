@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""视场坐标 -> 振镜目标角（SETX / SETY）。
+"""视场坐标 / 扇形扫描坐标 (THETA, ALPHA) -> 振镜目标角（SETX / SETY）。
 
 本模块回答“把光斑打到视场坐标 (x, y)（单位：度）时，振镜两路目标角该给多少”：
 
@@ -9,6 +9,24 @@
 
       SETX = -βy
       SETY = +βx
+
+扇形扫描用极坐标 (THETA, ALPHA) 记视场点（与论文 3.2.2 的扇形扫描、
+workspace 里「同心圆布局转动.docx」的表一致）::
+
+    THETA：方位角（度），0° 指视场 x 轴正方向，逆时针为正
+    ALPHA：半径（度），可为负（等价于 THETA+180° 的 |ALPHA|）
+    x = ALPHA·cos(THETA)
+    y = ALPHA·sin(THETA)
+
+再按径向模型换算::
+
+    β_total(α) 只取决于 α = hypot(x, y) = |ALPHA|
+    βx = β_total(α)·cos(THETA)·sign(ALPHA)
+    βy = β_total(α)·sin(THETA)·sign(ALPHA)
+
+:func:`get_beta_angles_polar` / :func:`get_mirror_target_polar` 是极坐标版；
+它们在「同心圆布局转动.docx」的 25×13 个格子上与表内数值完全一致（四舍五入到
+0.01°）。
 
 数据表
 ------
@@ -43,7 +61,10 @@ __all__ = [
     "FIELD_LIMIT_DEG",
     "clip_coordinates",
     "get_beta_angles",
+    "get_beta_angles_polar",
     "get_mirror_target",
+    "get_mirror_target_polar",
+    "theta_alpha_to_field",
 ]
 
 FIELD_LIMIT_DEG = 18.0
@@ -101,7 +122,8 @@ def get_beta_angles(x, y):
     参数
     ----
     x, y : float
-        视场坐标，单位：度（与界面上的“坐标x / 坐标y”一致）。
+        视场坐标，单位：度（x 轴、y 轴方向的视场角；界面上的 THETA/ALPHA
+        经 :func:`theta_alpha_to_field` 换算后就是它）。
         |x| 或 |y| 超过 18° 时裁剪到边界；非有限数值抛 ``ValueError``。
 
     返回
@@ -128,4 +150,33 @@ def get_mirror_target(x, y):
     映射关系 ``SETX = -βy``、``SETY = +βx``（与振镜底层 90° 轴旋转标定一致）。
     """
     beta_x, beta_y = get_beta_angles(x, y)
+    return -beta_y, beta_x
+
+
+def theta_alpha_to_field(theta, alpha):
+    """扇形扫描坐标 (THETA, ALPHA)（度）-> 视场坐标 (x, y)（度）。
+
+    ``x = ALPHA·cos(THETA)``、``y = ALPHA·sin(THETA)``；ALPHA 为负时自然给出
+    反方向（等价于 THETA+180° 的 |ALPHA|）。非有限数值抛 ``ValueError``。
+    """
+    theta = float(theta)
+    alpha = float(alpha)
+    if not (math.isfinite(theta) and math.isfinite(alpha)):
+        raise ValueError("THETA / ALPHA 必须是有限数值: (%r, %r)" % (theta, alpha))
+    rad = math.radians(theta)
+    return alpha * math.cos(rad), alpha * math.sin(rad)
+
+
+def get_beta_angles_polar(theta, alpha):
+    """返回 (THETA, ALPHA)（度）处的振镜偏角 ``(βx, βy)``，单位：度。"""
+    x, y = theta_alpha_to_field(theta, alpha)
+    return get_beta_angles(x, y)
+
+
+def get_mirror_target_polar(theta, alpha):
+    """返回 (THETA, ALPHA)（度）对应的振镜目标角 ``(setx, sety)``，单位：度。
+
+    映射关系同 :func:`get_mirror_target`：``SETX = -βy``、``SETY = +βx``。
+    """
+    beta_x, beta_y = get_beta_angles_polar(theta, alpha)
     return -beta_y, beta_x

@@ -1,17 +1,18 @@
 # -*- coding: utf-8 -*-
-"""configpara 的输出字段命名：存档文本要和界面一致（坐标X / 坐标Y）。"""
+"""configpara 的输出字段命名：存档文本要和界面一致（THETA / ALPHA）。"""
 
 import configpara
 
 
-def test_makestrforsave_uses_coordinate_names():
+def test_makestrforsave_uses_theta_alpha_names():
     para = configpara.configparameters()
-    para.setconfigparameters(2.0, 1.64, 90.0, 3.0, [1.0, 0.5, 10.0])
+    # setconfigparameters(ri, ro, viewy=ALPHA, viewx=THETA, lens)
+    para.setconfigparameters(2.0, 1.64, 6.0, 45.0, [1.0, 0.5, 10.0])
 
     line = para.makestrforsave()
 
-    assert "坐标X：3.0" in line
-    assert "坐标Y：90.0" in line
-    # 旧版把 X 和 Y 都写成 angle，这里必须分开
-    assert "偏转X" not in line
-    assert "偏转Y" not in line
+    # THETA 存在 viewx 槽（45.0），ALPHA 存在 viewy 槽（6.0）
+    assert "THETA：45.0" in line
+    assert "ALPHA：6.0" in line
+    assert "坐标X" not in line
+    assert "坐标Y" not in line

@@ -44,11 +44,12 @@ class configparameters():
             print("config parameters:")
             print(f"入瞳半径：{self.ri:.2f}")
             print(f"出瞳半径：{self.ro:.2f}")
-            print(f"坐标x,坐标y: {self.viewx:.2f},{self.viewy:.2f}")
+            print(f"THETA,ALPHA: {self.viewx:.2f},{self.viewy:.2f}")
            # print(f"视场角方向direction:{self.direction}")
     
     def makestrforsave(self):
-         return f"入瞳半径：{self.ri:.2f}，出瞳半径：{self.ro:.2f}，alpha：{self.viewx:.1f}，theta：{self.viewy:.1f}，sph：{self.inputsph:.2f}, cyl:{self.inputcyl:.2f}, axis:{self.inputaxis:.2f}"
+         #viewx=THETA（方位角，度）、viewy=ALPHA（半径，度）
+         return f"入瞳半径：{self.ri:.2f}，出瞳半径：{self.ro:.2f}，THETA：{self.viewx:.1f}，ALPHA：{self.viewy:.1f}，sph：{self.inputsph:.2f}, cyl:{self.inputcyl:.2f}, axis:{self.inputaxis:.2f}"
     def setconfigparameters(self,ri,ro,viewy,viewx,lens):
         with self._lock:
             self.ri = ri

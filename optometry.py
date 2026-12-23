@@ -362,7 +362,7 @@ def demodulation(ori_z_list,para):
                             round(Mx,2),round(My,2),
                             round(sph,2),round(cyl,2),round(axis,2))
     
-    print(f"坐标x: {para.viewx}, 坐标y: {para.viewy}")
+    print(f"THETA: {para.viewx}, ALPHA: {para.viewy}")
     print(f"修正前：z(2,-2): {z[3]:.3f},z(2,0): {z[4]:.3f},z(2,2): {z[5]:.3f},Mx: {Mx:.3f},My: {My:.3f}")
     print(f"修正后：b(2,-2): {b3:.3f},b(2,0): {b4:.3f},b(2,2): {b5:.3f},cyl: {cyl:.3f},sph: {sph:.3f},axis: {axis:.3f}")
     return results

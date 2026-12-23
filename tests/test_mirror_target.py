@@ -109,3 +109,66 @@ def test_non_finite_input_raises(bad):
     """非有限输入不能静默当成 0 处理。"""
     with pytest.raises(ValueError):
         mt.get_beta_angles(*bad)
+
+
+# ---------------------------------------------------------------------------
+# 扇形扫描极坐标 (THETA, ALPHA)：与「同心圆布局转动.docx」的表一致
+#   THETA = 方位角（0° 指 +x），ALPHA = 半径（可为负）
+#   x = ALPHA*cos(THETA), y = ALPHA*sin(THETA)
+#   SETX = -βy, SETY = +βx
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("theta, alpha, setx, sety", [
+    (0.0, 3.0, 0.00, 0.73),      # docx: θ=0,  α=3  -> (0.73, 0.00)
+    (45.0, 6.0, -1.04, 1.04),    # docx: θ=45, α=6  -> (1.04, 1.04)
+    (90.0, 3.0, -0.73, 0.00),    # docx: θ=90, α=3  -> (0.00, 0.73)
+    (180.0, 9.0, 0.00, -2.21),   # docx: θ=180,α=9  -> (-2.21, 0.00)
+    (270.0, 3.0, 0.73, 0.00),    # docx: θ=270,α=3  -> (0.00, -0.73)
+    (345.0, -18.0, -1.17, -4.36),  # docx: θ=345,α=-18 -> (-4.36, 1.17)
+    (45.0, -6.0, 1.04, -1.04),   # docx: θ=45, α=-6 -> (-1.04, -1.04)
+])
+def test_polar_matches_rotation_docx_table(theta, alpha, setx, sety):
+    """极坐标换算与用户提供的「同心圆布局转动」表逐格一致（0.01° 舍入）。"""
+    got_setx, got_sety = mt.get_mirror_target_polar(theta, alpha)
+    assert got_setx == pytest.approx(setx, abs=0.01)
+    assert got_sety == pytest.approx(sety, abs=0.01)
+    # docx 里的 (βx, βy) 就是 (SETY, -SETX)
+    beta_x, beta_y = mt.get_beta_angles_polar(theta, alpha)
+    assert beta_x == pytest.approx(sety, abs=0.01)
+    assert beta_y == pytest.approx(-setx, abs=0.01)
+
+
+def test_polar_equals_cartesian_field_point():
+    """极坐标与直角坐标描述同一个视场点时，结果相同：θ=atan2(y,x)、α=hypot(x,y)。"""
+    for x, y in [(9.0, 12.0), (-12.0, 9.0), (15.0, -15.0), (0.0, -6.0)]:
+        theta = math.degrees(math.atan2(y, x))
+        alpha = math.hypot(x, y)
+        assert mt.get_mirror_target_polar(theta, alpha) == pytest.approx(
+            mt.get_mirror_target(x, y), abs=1e-12)
+
+
+def test_alpha_zero_is_origin():
+    """α=0（THETA 任意）时不需要偏转。"""
+    for theta in (0.0, 45.0, 123.0, 359.0):
+        setx, sety = mt.get_mirror_target_polar(theta, 0.0)
+        assert abs(setx) < 1e-12 and abs(sety) < 1e-12
+
+
+def test_negative_alpha_equivalent_to_opposite_direction():
+    """α 取负 = 同半径、反方向（THETA+180°）。"""
+    for theta, alpha in [(0.0, 6.0), (30.0, 12.0), (135.0, 9.0)]:
+        assert mt.get_mirror_target_polar(theta, -alpha) == pytest.approx(
+            mt.get_mirror_target_polar(theta + 180.0, alpha), abs=1e-9)
+
+
+def test_polar_out_of_field_is_clipped():
+    """α 超过方形视场边界时按边界取值（α=20 沿 x 轴 -> 视场 (18, 0)）。"""
+    assert mt.get_mirror_target_polar(0.0, 20.0) == pytest.approx(
+        mt.get_mirror_target_polar(0.0, 18.0), abs=1e-12)
+
+
+@pytest.mark.parametrize("bad", [(float("nan"), 3.0), (0.0, float("inf"))])
+def test_polar_non_finite_input_raises(bad):
+    with pytest.raises(ValueError):
+        mt.get_mirror_target_polar(*bad)

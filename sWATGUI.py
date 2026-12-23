@@ -153,9 +153,10 @@ class App:
     def getinputparameters(self):
         ri = float(self.__ent_ri.get())
         ro = float(self.__ent_ro.get())
-        #界面上的“坐标x/坐标y”对应内部配置里的 angle/theta（theta 决定 direction）
-        viewx = float(self.__ent_x.get()) #angle ->x
-        viewy = float(self.__ent_y.get()) #theta ->y
+        #界面上的“THETA / ALPHA”（扇形扫描极坐标）存进配置的 viewx / viewy：
+        #viewx = THETA（方位角，度），viewy = ALPHA（半径，度）
+        viewx = float(self.__ent_theta.get()) #THETA ->x
+        viewy = float(self.__ent_alpha.get()) #ALPHA ->y
         sph = float(self.__ent_inputsph.get())
         cyl = float(self.__ent_inputcyl.get())
         axis = float(self.__ent_inputaxis.get())
@@ -203,9 +204,9 @@ class App:
         if not os.path.exists(savefolder):
             os.makedirs(savefolder)
 
-        #文件名与界面一致：坐标x（内部 angle）、坐标y（内部 theta）
-        #例：shuiping_x3.0_y90.0_input 1.00 0.50 10.00.jpg
-        name = "image_x{}_y{}_input {} {} {}.jpg".format(
+        #文件名与界面一致：THETA（内部 viewx）、ALPHA（内部 viewy）
+        #例：image_theta45.0_alpha6.0_input 1.00 0.50 10.00.jpg
+        name = "image_theta{}_alpha{}_input {} {} {}.jpg".format(
             self.para.viewx,self.para.viewy,
             self.para.inputsph,self.para.inputcyl,self.para.inputaxis)
         savepath = os.path.join(savefolder,name)
@@ -216,14 +217,14 @@ class App:
 
 
     def _scan_coordinates(self):
-        """读界面“坐标x / 坐标y”输入框，返回 (x, y)；输入非法时返回 None。"""
+        """读界面“THETA / ALPHA”输入框，返回 (theta, alpha)；输入非法时返回 None。"""
         try:
-            return float(self.__var_x.get()),float(self.__var_y.get())
+            return float(self.__var_theta.get()),float(self.__var_alpha.get())
         except (tk.TclError,ValueError):
             return None
 
     def update_target(self):
-        """按“坐标x / 坐标y”刷新 SETX/SETY 预览（只改显示，不下发振镜）。"""
+        """按“THETA / ALPHA”刷新 SETX/SETY 预览（只改显示，不下发振镜）。"""
         coords = self._scan_coordinates()
         if coords is None:
             self.setx_value.set("--")
@@ -231,31 +232,33 @@ class App:
             self.target_hint.set("")
             return
 
-        setx,sety = mirror_target.get_mirror_target(*coords)
+        setx,sety = mirror_target.get_mirror_target_polar(*coords)
         #带单位一起显示，才能与 GETX/GETY 的“xx.x°”在同一列对齐
         self.setx_value.set(_fmt_deg(setx) + "°")
         self.sety_value.set(_fmt_deg(sety) + "°")
 
-        _,_,clipped = mirror_target.clip_coordinates(*coords)
-        self.target_hint.set("坐标超出 ±18°，按边界取值" if clipped else "")
+        #越界判断按视场坐标（方形视场 ±18°）算，而不是直接卡 ALPHA
+        x,y = mirror_target.theta_alpha_to_field(*coords)
+        _,_,clipped = mirror_target.clip_coordinates(x,y)
+        self.target_hint.set("视场超出 ±18°，按边界取值" if clipped else "")
 
     def setmirrortarget(self):
-        """确认：按“坐标x / 坐标y”查标定表得到 SETX/SETY 并下发振镜。"""
+        """确认：按“THETA / ALPHA”查标定表得到 SETX/SETY 并下发振镜。"""
         coords = self._scan_coordinates()
         if coords is None:
-            print("坐标 x / 坐标 y 不是有效数字，无法确定振镜目标角！")
+            print("THETA / ALPHA 不是有效数字，无法确定振镜目标角！")
             return
 
-        setx,sety = mirror_target.get_mirror_target(*coords)
+        setx,sety = mirror_target.get_mirror_target_polar(*coords)
         self.mir.setxy(setx,sety)
-        print("视场坐标 ({:.2f}, {:.2f})° -> SETX {:.4f}°, SETY {:.4f}°".format(
+        print("THETA {:.2f}°, ALPHA {:.2f}° -> SETX {:.4f}°, SETY {:.4f}°".format(
             coords[0],coords[1],setx,sety))
 
     def setmirrorzero(self):
         self.mir.setzero()
 
     def configGUI(self):
-        """光学参数列：入瞳/出瞳半径、坐标 x/y、试镜片 sph/cyl/axis。"""
+        """光学参数列：入瞳/出瞳半径、扇形扫描 THETA/ALPHA、试镜片 sph/cyl/axis。"""
         ent_w = 6
 
         def add_row(row,text,var,unit=None):
@@ -274,12 +277,13 @@ class App:
         self.__var_ro = tk.DoubleVar(value=self.para.ro)
         self.__ent_ro = add_row(1,"出瞳半径：",self.__var_ro,"mm")
 
-        #视场角angle -> 坐标x，视场角theta -> 坐标y
-        self.__var_x = tk.DoubleVar(value=self.para.viewx)
-        self.__ent_x = add_row(2,"alpha：",self.__var_x,"deg")
+        #扇形扫描极坐标：THETA = 方位角（度），ALPHA = 半径（度）。
+        #内部仍按 viewx / viewy 两个槽保存（viewx=THETA、viewy=ALPHA）
+        self.__var_theta = tk.DoubleVar(value=self.para.viewx)
+        self.__ent_theta = add_row(2,"THETA：",self.__var_theta,"deg")
 
-        self.__var_y = tk.DoubleVar(value=self.para.viewy)
-        self.__ent_y = add_row(3,"theta：",self.__var_y,"deg")
+        self.__var_alpha = tk.DoubleVar(value=self.para.viewy)
+        self.__ent_alpha = add_row(3,"ALPHA：",self.__var_alpha,"deg")
 
         self.__var_inputsph = tk.DoubleVar(value=self.para.inputsph)
         self.__ent_inputsph = add_row(4,"sph(D)：",self.__var_inputsph)
@@ -308,9 +312,9 @@ class App:
                   width=10).grid(row=3,column=0,sticky="w",pady=3)
 
     def mirrorGUI(self):
-        """振镜列：按坐标 x/y 查表得到的 SETX/SETY、确认/置零、GETX/GETY 读数。
+        """振镜列：按 THETA/ALPHA 查表得到的 SETX/SETY、确认/置零、GETX/GETY 读数。
 
-        SETX/SETY 不再是输入框：它们由“坐标x/坐标y”查标定表
+        SETX/SETY 不再是输入框：它们由“THETA/ALPHA”（扇形扫描极坐标）查标定表
         ``mirror_beta_table.json`` 得到（SETX = -βy，SETY = +βx），随坐标输入
         实时刷新；点“确认”才真正下发振镜。
         """
@@ -335,7 +339,7 @@ class App:
         tk.Button(m,text="置零",command=self.setmirrorzero,width=8).grid(
             row=1,column=2,sticky="w",padx=(12,0),pady=3)
 
-        #读振镜读数：GETX / GETY 的取值见 update_mirror()（与界面上的“坐标x/坐标y”不是同一套量）
+        #读振镜读数：GETX / GETY 的取值见 update_mirror()（与界面上的“THETA/ALPHA”不是同一套量）
         tk.Frame(m,height=1,bg="#c8c8c8").grid(
             row=2,column=0,sticky="we",columnspan=3,pady=(8,4))
         tk.Label(m,text="GETX：",anchor="w").grid(row=3,column=0,sticky="w",pady=3)
@@ -350,8 +354,8 @@ class App:
         tk.Label(m,textvariable=self.target_hint,anchor="w",fg="#b00020",height=1).grid(
             row=5,column=0,sticky="w",columnspan=3,pady=(4,0))
 
-        #“坐标x / 坐标y”一变就刷新 SETX/SETY 预览
-        for var in (self.__var_x,self.__var_y):
+        #“THETA / ALPHA”一变就刷新 SETX/SETY 预览
+        for var in (self.__var_theta,self.__var_alpha):
             var.trace_add("write",lambda *_: self.update_target())
         self.update_target()
         self.update_mirror()
