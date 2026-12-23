@@ -140,8 +140,8 @@ def test_getx_gety_mapping(root, monkeypatch):
         app.gyro_service.stop()
 
 
-def test_setx_sety_show_up_on_getx_gety(root, monkeypatch):
-    """界面上 setx=getx、sety=gety：SETX=2.2 / SETY=-0.7 应原样显示在 GETX / GETY。"""
+def test_scan_coordinates_fill_setx_sety(root, monkeypatch):
+    """坐标x/坐标y 变了，SETX/SETY 预览自动跟着变；点“确认”把目标角下发给振镜。"""
     _install_stubs(monkeypatch)
     import optotunecontrol
 
@@ -151,14 +151,85 @@ def test_setx_sety_show_up_on_getx_gety(root, monkeypatch):
 
     app = App(root, "sWAT system")
     try:
-        # 通过界面上的 SETX / SETY 输入框 + “确定”按钮下发
-        app._App__var_inputx.set(2.2)
-        app._App__var_inputy.set(-0.7)
+        # (9, 12) -> β = (2.23768, 2.98358) -> SETX = -βy = -2.98358, SETY = +βx = 2.23768
+        app._App__var_x.set(9.0)
+        app._App__var_y.set(12.0)
+
+        assert app.setx_value.get() == "-2.98°"
+        assert app.sety_value.get() == "2.24°"
+        assert app.target_hint.get() == ""
+
+        # 预览不动硬件；点“确认”才下发（振镜替身把下发值原样读回）
+        app.mir.setzero()
+        app.update_mirror()
+        assert app.getx_value.get() == "0.0°"
+
         app.setmirrortarget()
         app.update_mirror()
+        assert app.getx_value.get().startswith("-2.98")
+        assert app.gety_value.get().startswith("2.23")
+    finally:
+        app.gyro_service.stop()
 
-        assert app.getx_value.get() == "2.2°"
-        assert app.gety_value.get() == "-0.7°"
+
+def test_scan_coordinates_out_of_field_is_clipped(root, monkeypatch):
+    """|坐标| > 18° 时按边界取值，并给出提示；非法输入时 SETX/SETY 显示 --。"""
+    _install_stubs(monkeypatch)
+    import optotunecontrol
+
+    monkeypatch.setattr(optotunecontrol, "optotune", _FakeMirror)
+
+    from sWATGUI import App
+
+    app = App(root, "sWAT system")
+    try:
+        app._App__var_x.set(20.0)
+        app._App__var_y.set(0.0)
+
+        # 裁剪到 (18, 0)：SETX = -0.0（显示成 0.00，不出现负零）, SETY = 4.5105
+        assert app.setx_value.get() == "0.00°"
+        assert app.sety_value.get() == "4.51°"
+        assert "18" in app.target_hint.get()
+
+        app._App__var_x.set("")  # 空输入 -> 无法确定目标角
+        app.update_target()
+        assert app.setx_value.get() == "--"
+        assert app.sety_value.get() == "--"
+    finally:
+        app.gyro_service.stop()
+
+
+def test_image_size_follows_panel_and_keeps_aspect(root, monkeypatch):
+    """点阵图片宽度跟随“点阵图片”面板，高度始终按 4:3（不拉伸画面）。"""
+    _install_stubs(monkeypatch)
+    import optotunecontrol
+
+    monkeypatch.setattr(optotunecontrol, "optotune", _FakeMirror)
+
+    from sWATGUI import App, IMAGE_ASPECT_H, IMAGE_ASPECT_W, IMAGE_MIN_WIDTH
+
+    app = App(root, "sWAT system")
+    try:
+        app._img_max_h = None  # 布局阶段可能已按屏幕高度设过上限，这里先清掉
+        widths = []
+        for panel in (500, 900, 1200):
+            width, height = app._image_size_for_panel(panel)
+            assert height * IMAGE_ASPECT_W == width * IMAGE_ASPECT_H  # 严格 4:3
+            assert width % IMAGE_ASPECT_W == 0
+            widths.append(width)
+        assert widths[0] < widths[1] < widths[2]  # 面板越宽，图片越宽
+
+        # 面板比最小宽度还窄时不再缩
+        width, height = app._image_size_for_panel(120)
+        assert width >= IMAGE_MIN_WIDTH - IMAGE_ASPECT_W
+        assert height * IMAGE_ASPECT_W == width * IMAGE_ASPECT_H
+
+        # 屏幕高度不够时按上限压高度，宽度由高度反推，4:3 不能破
+        app._img_max_h = 300
+        width, height = app._image_size_for_panel(1200)
+        assert height <= 300
+        assert height * IMAGE_ASPECT_W == width * IMAGE_ASPECT_H
+        assert width < 1200
     finally:
         app.gyro_service.stop()
 
