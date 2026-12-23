@@ -782,7 +782,7 @@ def lvpyfun(image1_filepath,image2_filepath,radius,F,X,standard_spots_filepath,n
     #给入一个图片，将会计算这个图片的质心坐标，和返回质心坐标的列表,TRUE为可调区域的选取，False为不选取可调区域
     flag,central1,img10,img11,img12,img13,s1,center=calculate(final_image,radius)       #central1为质心列表.10为原图，11为框框图.12为标号图
     # cv2.imshow("12",img12)
-    # cv2.imshow("11",img11)
+    cv2.imshow("11",img11)
     #换砖坐标
     # 原始坐标数据
     coordinates = central1

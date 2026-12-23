@@ -218,10 +218,10 @@ class App:
 
         #视场角angle -> 坐标x，视场角theta -> 坐标y
         self.__var_x = tk.DoubleVar(value=self.para.viewx)
-        self.__ent_x = add_row(2,"坐标x：",self.__var_x,"deg")
+        self.__ent_x = add_row(2,"alpha：",self.__var_x,"deg")
 
         self.__var_y = tk.DoubleVar(value=self.para.viewy)
-        self.__ent_y = add_row(3,"坐标y：",self.__var_y,"deg")
+        self.__ent_y = add_row(3,"theta：",self.__var_y,"deg")
 
         self.__var_inputsph = tk.DoubleVar(value=self.para.inputsph)
         self.__ent_inputsph = add_row(4,"sph(D)：",self.__var_inputsph)
